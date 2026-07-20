@@ -5,22 +5,16 @@
 
 import m from "mithril";
 import { MarkdownContent } from "../markdown";
-import type {
-  TranscriptEvent,
-  AssistantMessageEvent,
-  UserMessageEvent,
-  ToolResultEvent,
-  ToolCall,
-} from "../models/Response";
+import type { TranscriptEvent, AssistantMessageEvent, ToolResultEvent, ToolCall } from "../models/Response";
 import { openSubagentTab } from "./DockviewWorkspace";
 import type { PermissionResolution } from "./message-classification";
-import {
-  isCollapsibleUserMessage,
-  isHiddenUserMessage,
-  isPermissionRequestCall,
-  isSkillExpansionUserMessage,
-} from "./message-classification";
+import { isPermissionRequestCall, isSkillExpansionUserMessage } from "./message-classification";
 import { PermissionCard } from "./permission-card";
+
+// Per-kind user_message rendering lives in user-message-display.ts (the display
+// half of the classify/display split). Re-exported here so existing importers --
+// conversation-rows, ProgressBlock, PendingMessageView -- keep their import path.
+export { renderUserMessage, StableUserMessage } from "./user-message-display";
 
 /** Build a tool_call_id -> tool_result map, merging skill-expansion
  *  user_messages into the output of their preceding "Skill" tool call so
@@ -117,58 +111,6 @@ export function computeAuthErrorHiddenEventIds(events: TranscriptEvent[]): Set<s
   }
 
   return hidden;
-}
-
-export function StableUserMessage(): m.Component<{ event: UserMessageEvent }> {
-  let renderedEventId: string | null = null;
-  return {
-    onbeforeupdate(vnode) {
-      return vnode.attrs.event.event_id !== renderedEventId;
-    },
-    view(vnode) {
-      const event = vnode.attrs.event;
-      renderedEventId = event.event_id;
-      const content = event.content || "";
-      const collapsible = isCollapsibleUserMessage(content);
-
-      if (collapsible) {
-        return m("div", { class: "tool-call-block" }, [
-          m(
-            "div",
-            {
-              class: "tool-call-header",
-              onclick(e: Event) {
-                const block = (e.currentTarget as HTMLElement).parentElement;
-                if (block) {
-                  block.classList.toggle("tool-call-block--expanded");
-                }
-              },
-            },
-            [m("span", { class: "tool-call-chevron" }, "\u25B8"), m("span", collapsible.label)],
-          ),
-          m("div", { class: "tool-call-details" }, [
-            m("div", { class: "tool-call-input" }, [m("pre", m("code", content))]),
-          ]),
-        ]);
-      }
-
-      return m("div", { class: "message-user-bubble" }, [
-        m("div", { class: "message-content whitespace-pre-wrap" }, content),
-      ]);
-    },
-  };
-}
-
-export function renderUserMessage(event: UserMessageEvent): m.Vnode | null {
-  const content = event.content || "";
-  if (isHiddenUserMessage(content)) {
-    return null;
-  }
-  const collapsible = isCollapsibleUserMessage(content);
-  const messageClass = collapsible ? "message message-system-collapsed" : "message message-user";
-  // id mirrors the assistant rows so the virtualized list can measure every
-  // rendered row's height by querying ``.message-list > [id]``.
-  return m("div", { id: event.event_id, class: messageClass, key: event.event_id }, [m(StableUserMessage, { event })]);
 }
 
 export function countResolvedToolResults(
@@ -394,10 +336,16 @@ export function renderPermissionItem(
   toolResults: Map<string, ToolResultEvent>,
   agentId: string,
   resolution: PermissionResolution | null,
+  domId: string = event.event_id,
 ): m.Vnode {
+  // ``domId`` defaults to the event id but a top-level permission row passes its
+  // row key (``perm-<event_id>``) so the rendered root's ``id`` matches the key
+  // the virtualization measures by -- otherwise the measured height is cached
+  // under the bare event id and never read, leaving the row stuck at its estimate
+  // and shifting content each time it crosses the window edge.
   return m(
     "div",
-    { id: event.event_id, class: "message message-assistant", key: event.event_id },
+    { id: domId, class: "message message-assistant", key: event.event_id },
     renderAssistantMessageChildren(event, toolResults, agentId, resolution),
   );
 }

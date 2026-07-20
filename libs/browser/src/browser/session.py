@@ -69,6 +69,7 @@ from pydantic import PrivateAttr
 
 from browser import manifest as fleet_manifest
 from browser.names import generate_browser_name, is_valid_browser_name
+from browser.oom_retag import notify_chromium_processes_expected
 
 # browser-use phones home anonymized telemetry by default; disable it (the
 # compute has no business making that call, and it spams connection-error logs
@@ -205,11 +206,33 @@ def _repo_root() -> Path:
 # CLI prints the path and the agent reads the file; agent + daemon share the FS.
 _SCREENSHOT_DIR = Path(os.environ.get("BROWSER_SCREENSHOT_DIR", "runtime/browser-screenshots"))
 
+# Sentinel the fleet wraps its agent-facing nudges in before sending them via
+# `mngr message` (see `_message_agent`). These nudges land in the agent's
+# transcript as an ordinary user turn; without a marker the system_interface
+# transcript UI shows them as a bare user bubble, as if the human had typed
+# them. Wrapping lets that UI recognise the message and render it as a collapsed
+# system chip instead (like Stop-hook feedback).
+#
+# CROSS-LAYER CONTRACT: the reading side is the frontend's `BROWSER_FLEET_TAG` in
+# apps/system_interface/frontend/src/views/message-kinds.ts -- keep the tag in
+# sync. We wrap here in the fleet's OWN service (not in mngr, which is an
+# independent product with no stake in this display concern). The wrapper adds no
+# newlines, so a wrapped message types into the agent's pane identically to the
+# same text sent unwrapped.
+_SYSTEM_MESSAGE_TAG = "agentic-browser-fleet"
+
+
+def _wrap_system_message(text: str) -> str:
+    """Wrap an automated agent-facing nudge in the ``_SYSTEM_MESSAGE_TAG`` sentinel
+    (see its comment). Adds no newlines, so the wrapped text types into the agent's
+    pane identically to ``text`` sent unwrapped."""
+    return f"<{_SYSTEM_MESSAGE_TAG}>{text}</{_SYSTEM_MESSAGE_TAG}>"
+
 # Per-browser persistent Chromium profiles (cookies/logins/history) live here, on the
 # workspace volume under $MNGR_HOST_DIR -- Tier A durability: they survive stop/start
 # and restart of a single workspace (lost only on a permanent delete). They are NOT
-# under runtime/ (which is git-backed to the mindsbackup branch) -- a fat, churny
-# profile would bloat that branch. Override the root for tests / alternate layouts.
+# under runtime/ (which the opt-in GitHub sync ships to a git branch) -- a fat,
+# churny profile would bloat that branch. Override the root for tests / alternate layouts.
 _PROFILE_ROOT = Path(
     os.environ.get(
         "BROWSER_PROFILE_ROOT",
@@ -546,6 +569,9 @@ class LiveBrowser(MutableModel):
         profile_dir.mkdir(parents=True, exist_ok=True)
         _clear_stale_singleton(profile_dir)  # a prior hard kill may have orphaned a lock
         self._bu_session = await self._start_bu_session(profile_dir, chromium_path)
+        # The Chromium tree just spawned (and its processes self-write their
+        # oom_score_adj moments later): have the OOM sweep re-band it.
+        notify_chromium_processes_expected()
         # close() may have run while we were suspended in _start_bu_session (it holds no
         # lock and pops the browser before this resumes). If so, abort -- and kill the
         # Chromium we just brought up, so we don't leak a second handle behind a browser
@@ -715,6 +741,9 @@ class LiveBrowser(MutableModel):
 
     def _on_new_page(self, page: Page) -> None:
         """A new tab appeared (human or agent opened it): follow it."""
+        # A new page usually means a new renderer process about to self-write
+        # its oom_score_adj; have the OOM sweep re-band it.
+        notify_chromium_processes_expected()
         asyncio.create_task(self._follow_new_page(page))
 
     async def _follow_new_page(self, page: Page) -> None:
@@ -740,6 +769,9 @@ class LiveBrowser(MutableModel):
         page.on("framenavigated", lambda frame, captured=page: self._on_page_nav(frame, captured))
 
     def _on_page_nav(self, frame: Any, page: Page) -> None:
+        # Any navigation (any frame, human- or agent-driven) can swap in a new
+        # renderer process (site isolation); have the OOM sweep re-band it.
+        notify_chromium_processes_expected()
         if page is self._active_page and frame == page.main_frame:
             asyncio.create_task(self._set_active_page(page))
 
@@ -1157,15 +1189,22 @@ class LiveBrowser(MutableModel):
     async def _message_agent(self, agent_id: str, agent_name: str | None, text: str) -> None:
         """Best-effort: message a queued agent via ``mngr message`` (the same path
         launch-task uses). Failures are logged, not raised -- the claim window / lifecycle
-        handling is the backstop if a message never lands."""
+        handling is the backstop if a message never lands.
+
+        These are automated, non-human nudges, so the text is wrapped in the
+        ``_SYSTEM_MESSAGE_TAG`` sentinel: the transcript UI recognises it and
+        renders a collapsed system chip instead of a bare user bubble. This is
+        display-only -- the agent still receives the message and resumes its turn
+        exactly as before."""
         target = agent_name or agent_id
+        wrapped = _wrap_system_message(text)
         try:
             proc = await asyncio.create_subprocess_exec(
                 "mngr",
                 "message",
                 target,
                 "--message",
-                text,
+                wrapped,
                 # Run from the repo root so the `mngr` dev shim resolves this checkout
                 # (repo-relative paths assume cwd = repo root; don't rely on the
                 # daemon's inherited cwd).

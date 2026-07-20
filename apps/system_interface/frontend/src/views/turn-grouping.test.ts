@@ -684,6 +684,34 @@ describe("audit regressions", () => {
     expect(sections[0].items.some((i) => i.kind === "chip")).toBe(true);
     expect(sections[0].trailing_reply.map((e) => e.event_id)).toEqual(["reply"]);
   });
+
+  // A browser-fleet nudge and a background task-notification are system messages
+  // that arrive on the user rail; they fold into the current turn as a chip (like
+  // a stop hook), NOT as a new turn boundary.
+  it("folds a browser-fleet nudge into the current section as a chip, not a new turn", () => {
+    const events = [
+      userMsg("t0", "go"),
+      assistantText("t1", "working on it", "a1"),
+      userMsg("t2", "<agentic-browser-fleet>Browser foo-1 was handed back to you.</agentic-browser-fleet>", "bf1"),
+      assistantText("t3", "resuming", "a2"),
+    ];
+    const sections = run(events);
+    // One section (the fleet nudge did NOT open a second), with a chip inside it.
+    expect(sections.length).toBe(1);
+    expect(sections[0].items.some((i) => i.kind === "chip" && i.event.event_id === "bf1")).toBe(true);
+  });
+
+  it("folds a <task-notification> line into the current section as a chip, not a new turn", () => {
+    const events = [
+      userMsg("t0", "go"),
+      assistantText("t1", "spawned a background task", "a1"),
+      userMsg("t2", "<task-notification>\n<status>completed</status>\n</task-notification>", "tn1"),
+      assistantText("t3", "handling the result", "a2"),
+    ];
+    const sections = run(events);
+    expect(sections.length).toBe(1);
+    expect(sections[0].items.some((i) => i.kind === "chip" && i.event.event_id === "tn1")).toBe(true);
+  });
 });
 
 describe("regular ticket transitions", () => {
@@ -981,6 +1009,35 @@ describe("permission resolutions", () => {
     expect(perms).toHaveLength(2);
     expect(perms[0].resolution).toBe("granted"); // first request -> first verdict
     expect(perms[1].resolution).toBe("denied");
+  });
+
+  it("resolves a workspace-phrased grant so later verdicts don't land one card late", () => {
+    // Regression: the workspace handler's notification ("... permission request
+    // was granted (<verbs>) for <target>") lacks the "permission request for"
+    // phrasing, so it used to go unrecognised -- the workspace request stayed
+    // queued and every later verdict resolved the wrong (one-older) card.
+    const events = [
+      userMsg("2026-05-01T01:00:00Z", "go"),
+      permissionMsg("2026-05-01T01:00:01Z", "perm-ws"),
+      result("2026-05-01T01:00:01Z", "perm-ws", '{"request_id":"r-ws"}'),
+      userMsg(
+        "2026-05-01T01:00:02Z",
+        "Your cross-workspace permission request was granted (minds-workspaces-read) for all workspaces.",
+        "u-res-ws",
+      ),
+      permissionMsg("2026-05-01T01:00:03Z", "perm-slack"),
+      result("2026-05-01T01:00:03Z", "perm-slack", '{"request_id":"r-slack"}'),
+      userMsg(
+        "2026-05-01T01:00:04Z",
+        "Your permission request for Slack was denied. Do not retry the blocked call.",
+        "u-res-slack",
+      ),
+    ];
+    const sections = run(events);
+    const perms = sections.flatMap((s) => s.items).filter((i) => i.kind === "permission") as PermissionItem[];
+    expect(perms).toHaveLength(2);
+    expect(perms[0].resolution).toBe("granted"); // the workspace card, from its own notification
+    expect(perms[1].resolution).toBe("denied"); // the Slack card -- not shifted onto the workspace one
   });
 
   it("leaves a notification with no open request to render as a normal turn", () => {
