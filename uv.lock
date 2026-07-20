@@ -28,6 +28,7 @@ members = [
     "bootstrap",
     "browser",
     "cloudflare-tunnel",
+    "email-go-away",
     "forever-claude-template",
     "host-backup",
     "mngr-cli-contract",
@@ -942,6 +943,27 @@ wheels = [
 ]
 
 [[package]]
+name = "email-go-away"
+version = "0.1.0"
+source = { editable = "libs/email_go_away" }
+dependencies = [
+    { name = "flask" },
+    { name = "flask-sock" },
+    { name = "litellm" },
+    { name = "requests" },
+    { name = "werkzeug" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "flask", specifier = ">=3.0" },
+    { name = "flask-sock", specifier = ">=0.7" },
+    { name = "litellm", specifier = ">=1.0" },
+    { name = "requests", specifier = ">=2.31" },
+    { name = "werkzeug", specifier = ">=3.0" },
+]
+
+[[package]]
 name = "executing"
 version = "2.2.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1048,6 +1070,7 @@ dependencies = [
     { name = "bootstrap" },
     { name = "browser" },
     { name = "cloudflare-tunnel" },
+    { name = "email-go-away" },
     { name = "host-backup" },
     { name = "imbue-common" },
     { name = "litellm" },
@@ -1079,6 +1102,7 @@ requires-dist = [
     { name = "bootstrap", editable = "libs/bootstrap" },
     { name = "browser", editable = "libs/browser" },
     { name = "cloudflare-tunnel", editable = "libs/cloudflare_tunnel" },
+    { name = "email-go-away", editable = "libs/email_go_away" },
     { name = "host-backup", editable = "libs/host_backup" },
     { name = "imbue-common", editable = "vendor/mngr/libs/imbue_common" },
     { name = "litellm", specifier = ">=1.88.1" },

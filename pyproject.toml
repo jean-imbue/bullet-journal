@@ -16,6 +16,7 @@ dependencies = [
     "playwright==1.58.0",
     "litellm>=1.88.1",
     "browser",
+    "email-go-away",
 ]
 
 [dependency-groups]
@@ -55,7 +56,7 @@ package = false
 override-dependencies = ["openai>=2.20.0"]
 
 [tool.uv.workspace]
-members = ["libs/bootstrap", "libs/cloudflare_tunnel", "libs/app_watcher", "libs/web_server", "libs/runtime_backup", "libs/host_backup", "libs/mngr_cli_contract", "libs/tk_command_parsing", "apps/system_interface", "libs/browser"]
+members = ["libs/bootstrap", "libs/cloudflare_tunnel", "libs/app_watcher", "libs/web_server", "libs/runtime_backup", "libs/host_backup", "libs/mngr_cli_contract", "libs/tk_command_parsing", "apps/system_interface", "libs/browser", "libs/email_go_away"]
 
 [tool.uv.sources]
 bootstrap = { workspace = true }
@@ -72,6 +73,7 @@ imbue-mngr = { path = "vendor/mngr/libs/mngr", editable = true }
 imbue-mngr-claude = { path = "vendor/mngr/libs/mngr_claude", editable = true }
 resource-guards = { path = "vendor/mngr/libs/resource_guards", editable = true }
 concurrency-group = { path = "vendor/mngr/libs/concurrency_group", editable = true }
+email-go-away = {workspace = true}
 
 [tool.pytest.ini_options]
 testpaths = ["."]
