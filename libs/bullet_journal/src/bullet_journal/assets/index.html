@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>July &middot; Bullet Journal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bitcount+Prop+Double&family=Caveat:wght@500;600;700&family=Flamenco:wght@300;400&family=Quicksand:wght@400;500;600;700&family=Ribeye+Marrow&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --paper: #FBF7F0;
+    --dot: #E7E0D3;
+    --ink: #524A42;
+    --ink-soft: #8A7F72;
+    --ink-faint: #B4A99A;
+    --rule: #EBE4D7;
+    --sage: #6A8E7F;   --sage-deep: #557567;
+    --clay: #C6AE82;   --clay-deep: #A88F63;
+    --mauve: #D0CFEC;  --mauve-deep: #9A97C9;
+    --honey: #989572;
+    --blush: #EDC7CF;
+    --catgrey: #C9BFB4;
+    --title: "Ribeye Marrow", "Almendra Display", serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin:0; font-family:"Flamenco", system-ui, sans-serif; font-weight:400; color:var(--ink); background:#E7DFD1; line-height:1.5;
+    background-image: radial-gradient(circle at 20% 10%, #EFE7DA, #E1D8C8); min-height:100vh; }
+  .bitcount { font-family:"Bitcount Prop Double", monospace; letter-spacing:.02em; color:var(--ink-soft); }
+  .sans { font-family:"Quicksand", system-ui, sans-serif; }
+
+  /* The big "July": a dot-matrix of small hand-placed circles (see JS) */
+  .july-svg-wrap { text-align:center; margin:2px 0 0; }
+  .july-svg { width: clamp(120px, 26vw, 208px); height:auto; display:block; margin:0 auto; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .entry { transition: opacity .25s ease; }
+    .checkbox:hover { transform: rotate(-5deg) scale(1.12); }
+  }
+
+  /* ---- The open book ---- */
+  .book { display:flex; justify-content:center; padding:34px 16px 80px; }
+  .spread {
+    display:flex; width:100%; max-width:1080px;
+    border-radius:16px;
+    box-shadow: 0 34px 70px -34px rgba(82,74,66,.6), 0 2px 0 rgba(255,255,255,.4) inset;
+  }
+  .sheet {
+    position:relative; overflow:hidden; flex:1 1 0; min-width:0;
+    background-color:var(--paper);
+    background-image: radial-gradient(var(--dot) 1.1px, transparent 1.3px);
+    background-size:22px 22px; background-position:12px 12px;
+    padding:40px 40px 46px;
+  }
+  .sheet.left  { border-radius:14px 3px 3px 14px; box-shadow: inset -24px 0 34px -26px rgba(82,74,66,.55); order:-1; }
+  .sheet.right { border-radius:3px 14px 14px 3px; box-shadow: inset  24px 0 34px -26px rgba(82,74,66,.55); order:1; }
+  .spread::after {
+    content:""; width:2px; align-self:stretch; margin:10px 0; border-radius:2px; order:0;
+    background:linear-gradient(180deg, transparent, rgba(82,74,66,.18) 12%, rgba(82,74,66,.18) 88%, transparent);
+  }
+
+  /* ---- Mastheads ---- */
+  .masthead { text-align:center; position:relative; z-index:1; margin-bottom:10px; }
+  .eyebrow { font-family:"Quicksand"; font-weight:700; font-size:11px; letter-spacing:.32em; text-transform:uppercase; color:var(--ink-faint); }
+
+  .block { position:relative; z-index:1; margin-bottom:22px; }
+  .block-head { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .block-title { font-family:var(--title); font-size:26px; color:var(--ink); white-space:nowrap; letter-spacing:.01em; }
+  .leader { flex:1; border-bottom:2px dotted var(--ink-faint); opacity:.4; transform:translateY(4px); }
+  .art-sun { width:34px; height:34px; flex:none; }
+
+  .week-head { display:flex; align-items:baseline; gap:12px; margin:6px 0 14px; }
+  .week-head .wt { font-family:var(--title); font-size:clamp(26px,3.6vw,34px); color:var(--sage-deep); line-height:1; }
+  .week-head .we { font-family:"Quicksand"; font-weight:700; font-size:10px; letter-spacing:.28em; text-transform:uppercase; color:var(--ink-faint); }
+
+  /* ---- Mood ---- */
+  .mood-legend { display:flex; flex-wrap:wrap; gap:8px 12px; justify-content:center; margin:6px 0 8px; }
+  .mood-key { display:inline-flex; align-items:center; gap:6px; font-family:"Quicksand"; font-weight:600; font-size:12px; color:var(--ink-soft); }
+  .mood-key .sw { width:15px; height:15px; border-radius:5px; box-shadow:0 1px 2px rgba(82,74,66,.25); }
+  .mood-hint { text-align:center; font-family:"Caveat", cursive; font-size:17px; color:var(--ink-faint); margin-bottom:8px; }
+  .cal-dow { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; margin-bottom:5px; }
+  .cal-dow span { text-align:center; font-family:"Quicksand"; font-weight:700; font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-faint); }
+  .mood-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; }
+  .mood-cell { aspect-ratio:1; border:1.5px solid var(--rule); border-radius:10px; background:#fff; cursor:pointer; display:flex; align-items:flex-start; justify-content:flex-end; padding:4px 6px; transition:transform .1s ease, background .15s ease; }
+  .mood-cell:hover { transform:scale(1.07); }
+  .mood-cell.empty-slot { border:0; background:none; cursor:default; }
+  .mood-cell .d { font-size:13px; line-height:1; mix-blend-mode:multiply; opacity:.85; }
+
+  .rule-soft { display:flex; align-items:center; gap:12px; margin:16px 0 18px; }
+  .rule-soft::before, .rule-soft::after { content:""; height:2px; flex:1; border-radius:2px; background:repeating-linear-gradient(90deg, var(--rule) 0 6px, transparent 6px 12px); }
+  .rule-soft .dot { width:7px; height:7px; border-radius:50%; background:var(--clay); }
+
+  /* ---- Weekly day blocks (span both pages) ---- */
+  .day {
+    position:relative; z-index:1; border-radius:14px; padding:8px 14px 10px; margin-bottom:12px;
+    background: color-mix(in srgb, var(--tint) 8%, var(--paper));
+    border:1.5px solid color-mix(in srgb, var(--tint) 30%, var(--rule));
+    box-shadow: 0 8px 18px -16px rgba(82,74,66,.6);
+  }
+  .day-head { display:flex; align-items:center; gap:10px; margin-bottom:4px; }
+  .day-name {
+    font-family:var(--title); font-size:22px; color:var(--ink); letter-spacing:.01em;
+    background: linear-gradient(115deg, color-mix(in srgb, var(--tint) 48%, transparent), color-mix(in srgb, var(--tint) 24%, transparent) 92%);
+    padding:1px 12px 3px; border-radius:5px 10px 6px 11px; transform:rotate(-1deg);
+  }
+  .day-count { margin-left:auto; font-size:15px; color:color-mix(in srgb, var(--tint) 70%, var(--ink-soft)); }
+  .day-empty { font-family:"Caveat", cursive; font-size:17px; color:var(--ink-faint); padding:1px 0 2px 4px; }
+
+  /* ---- Entries ---- */
+  .entry { display:grid; grid-template-columns:26px minmax(0,1fr) auto; gap:11px; align-items:start; padding:7px 0; }
+  .entry + .entry { border-top:1px dashed var(--rule); }
+  .marker { padding-top:2px; display:flex; justify-content:center; }
+  .checkbox { background:none; border:0; cursor:pointer; padding:0; width:22px; height:22px; color:var(--clay-deep); -webkit-tap-highlight-color:transparent; transition:transform .12s ease; }
+  .checkbox svg, .glyph-static svg { width:22px; height:22px; display:block; }
+  .checkbox:focus-visible { outline:2px solid var(--clay); outline-offset:2px; border-radius:6px; }
+  .glyph-static { width:22px; height:22px; display:flex; align-items:center; justify-content:center; }
+  .body { min-width:0; }
+  .entry-text { font-size:20px; line-height:1.28; color:var(--ink); word-wrap:break-word; }
+  .entry.note .entry-text { color:var(--ink-soft); }
+  .prio-star { color:var(--honey); margin-right:5px; }
+  .meta { margin-top:2px; font-family:"Quicksand"; font-weight:600; font-size:11.5px; color:var(--ink-faint); display:flex; gap:11px; flex-wrap:wrap; align-items:center; }
+  .entry.task .meta .src { color:var(--clay-deep); } .entry.event .meta .src { color:var(--sage-deep); } .entry.note .meta .src { color:var(--mauve-deep); }
+  .meta .raw-toggle { background:none; border:0; padding:0; cursor:pointer; font:inherit; color:var(--ink-faint); text-decoration:underline; text-underline-offset:2px; }
+  .meta .raw-toggle:hover { color:var(--ink-soft); }
+  .meta a { color:var(--ink-faint); text-decoration:underline; text-underline-offset:2px; }
+  .meta a:hover { color:var(--ink-soft); }
+  .when { font-family:"Caveat", cursive; font-size:17px; color:var(--ink-faint); white-space:nowrap; padding-top:2px; }
+  .entry.done .entry-text { color:var(--ink-faint); text-decoration:line-through; text-decoration-color:var(--clay); text-decoration-thickness:2px; }
+  .entry.done { opacity:.66; } .entry.pending { opacity:.62; } .entry.pending .entry-text { font-style:italic; }
+
+  /* ---- Cute interactions ---- */
+  .marker { position:relative; }
+  @keyframes pop   { 0%{transform:scale(1)} 40%{transform:scale(1.4) rotate(-9deg)} 70%{transform:scale(.88)} 100%{transform:scale(1)} }
+  @keyframes plop  { 0%{transform:scale(1)} 45%{transform:scale(1.22) rotate(-4deg)} 100%{transform:scale(1)} }
+  @keyframes wiggle{ 0%,100%{transform:rotate(0)} 25%{transform:rotate(-1.5deg)} 75%{transform:rotate(1.5deg)} }
+  @keyframes floatUp { 0%{opacity:0; transform:translate(calc(-50% + var(--dx,0px)),2px) scale(.35) rotate(var(--rot,0deg))} 20%{opacity:1} 100%{opacity:0; transform:translate(calc(-50% + var(--dx,0px)),-42px) scale(1.05) rotate(var(--rot,0deg))} }
+  .checkbox.checked { animation: pop .45s ease; }
+  .entry.justdone { animation: wiggle .4s ease; }
+  .spark { position:absolute; left:50%; top:-2px; width:20px; height:20px; color:var(--blush); pointer-events:none; z-index:6; animation: floatUp .85s ease forwards; }
+  .entry { border-radius:10px; transition: background .18s ease; }
+  .day .entry:hover { background: color-mix(in srgb, var(--tint) 12%, transparent); }
+  .day { transition: transform .2s ease, box-shadow .2s ease; }
+  .day:hover { transform: translateY(-2px) rotate(-.15deg); box-shadow: 0 16px 30px -18px rgba(82,74,66,.7); }
+  .day:hover .day-name { animation: wiggle .55s ease; }
+  .mood-cell.pop { animation: plop .42s ease; }
+  .mood-cell:hover { transform: scale(1.09) rotate(-3deg); }
+  .july-svg-wrap { cursor:pointer; }
+  .july-svg { transition: transform .2s ease; }
+  .july-svg-wrap:hover .july-svg { transform: rotate(-1.5deg) scale(1.03); }
+  .july-svg.checked { animation: pop .5s ease; }
+  .day-head { position:relative; }
+  .day-name.celebrate { animation: pop .55s ease; display:inline-block; }
+  /* idle sway/breathe + a staggered entrance (all respect reduced-motion) */
+  @keyframes breathe { 0%,100%{transform:scale(1)} 50%{transform:scale(1.06)} }
+  @keyframes sway    { 0%,100%{transform:rotate(-2.5deg)} 50%{transform:rotate(2.5deg)} }
+  @keyframes riseIn  { 0%{opacity:0; transform:translateY(12px) scale(.98)} 100%{opacity:1; transform:none} }
+  @media (prefers-reduced-motion: no-preference){
+    .art-sun   { animation: breathe 5s ease-in-out infinite; transform-origin:center; }
+    .art-cat   { animation: breathe 6.5s ease-in-out infinite; transform-origin:center; }
+    .art-sprig { animation: sway 7s ease-in-out infinite; transform-origin:bottom center; }
+    .day { animation: riseIn .5s ease backwards; animation-delay: calc(var(--i,0) * 70ms); }
+    .entry:hover .marker { animation: wiggle .5s ease; }
+  }
+
+  .raw-drawer { grid-column:1 / -1; margin:6px 0 4px; display:none; }
+  .raw-drawer.open { display:block; }
+  .raw-card { background:#fff; border:1.5px solid var(--rule); border-radius:14px; padding:14px 16px; box-shadow:0 6px 16px -12px rgba(82,74,66,.5); }
+  .raw-card .raw-head { font-family:"Quicksand"; font-weight:700; font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--ink-faint); margin-bottom:8px; }
+  .raw-card pre { margin:0; white-space:pre-wrap; word-wrap:break-word; font-family:"Quicksand", monospace; font-size:13px; line-height:1.55; color:var(--ink); max-height:340px; overflow:auto; }
+  .raw-card iframe { width:100%; height:320px; border:1px solid var(--rule); border-radius:10px; background:#fff; }
+
+  /* ---- Footer ---- */
+  footer { margin-top:18px; text-align:center; position:relative; z-index:1; }
+  .art-cat { display:block; margin:0 auto; width:118px; height:56px; }
+  .footer-note { font-family:"Caveat", cursive; font-size:21px; color:var(--sage-deep); margin-top:-2px; }
+  .legend-inline { display:inline-flex; gap:16px; flex-wrap:wrap; justify-content:center; margin-top:8px; font-family:"Quicksand"; font-weight:600; font-size:12.5px; color:var(--ink-soft); }
+  .legend-inline span { display:inline-flex; align-items:center; gap:6px; }
+  .legend-inline .k { width:18px; height:18px; display:inline-flex; align-items:center; justify-content:center; }
+  .legend-inline .k svg { width:18px; height:18px; }
+  .legend-inline .k.task { color:var(--clay-deep); } .legend-inline .k.event { color:var(--sage-deep); }
+  .legend-inline .k.note { color:var(--mauve-deep); } .legend-inline .k.prio { color:var(--honey); }
+  .asof { font-size:14px; color:var(--ink-faint); margin-top:8px; }
+
+  /* ---- Hand-drawn corner art ---- */
+  .art-sprig { position:absolute; left:16px; bottom:14px; width:50px; height:82px; opacity:.5; z-index:0; pointer-events:none; }
+
+  @media (max-width:820px){
+    .book { padding:20px 10px 60px; }
+    .spread { flex-direction:column; max-width:560px; }
+    .spread::after { display:none; }
+    .sheet { flex:0 0 auto; width:100%; padding:32px 22px 34px; }
+    .sheet.left  { border-radius:14px 14px 3px 3px; box-shadow:none; }
+    .sheet.right { border-radius:3px 3px 14px 14px; box-shadow:none; }
+  }
+  @media (max-width:480px){
+    .entry { grid-template-columns:24px 1fr; }
+    .when { display:none; }
+  }
+</style>
+</head>
+<body>
+  <!-- hand-drawn wobble filter -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <filter id="wc" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency="0.018 0.022" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/></filter>
+  </defs></svg>
+
+  <div class="book">
+    <div class="spread">
+
+      <!-- ================= LEFT PAGE: title, mood, first days ================= -->
+      <div class="sheet left">
+        <header class="masthead">
+          <div class="eyebrow">my bullet journal</div>
+          <div class="july-svg-wrap" id="julyLeft"></div>
+        </header>
+
+        <section class="block">
+          <div class="block-head">
+            <span class="block-title">Mood</span>
+            <span class="leader"></span>
+            <svg class="art-sun" viewBox="0 0 60 60" fill="none" aria-hidden="true" filter="url(#wc)">
+              <path d="M30 17 C 37 16, 44 22, 44 30 C 44 38, 38 44, 30 44 C 22 44, 16 38, 16 30 C 16 22, 23 18, 30 17 Z" fill="#F6E2B4" stroke="#C6AE82" stroke-width="2" stroke-linejoin="round"/>
+              <g stroke="#C6AE82" stroke-width="2" stroke-linecap="round">
+                <path d="M30 5 C 30.4 7, 30.2 9, 30 11.5"/>
+                <path d="M30 48.5 C 30.4 50, 30.2 52, 30 54.5"/>
+                <path d="M5 30 C 7 30.4, 9 30.2, 11.5 30"/>
+                <path d="M48.5 30 C 50 30.4, 52 30.2, 54.5 30"/>
+                <path d="M12 12 C 13.6 13.8, 15 15, 16.8 16.8"/>
+                <path d="M43.2 43.2 C 45 45, 46.4 46.2, 48 48"/>
+                <path d="M48 12 C 46.4 13.8, 45 15, 43.2 16.8"/>
+                <path d="M12 48 C 13.6 46.2, 15 45, 16.8 43.2"/>
+              </g>
+            </svg>
+          </div>
+          <div class="mood-legend" id="moodLegend"></div>
+          <div class="mood-hint">tap a day to set your mood &middot; tap again to change it</div>
+          <div class="cal-dow" id="moodDow"></div>
+          <div class="mood-grid" id="moodGrid"></div>
+        </section>
+
+        <div class="rule-soft"><span class="dot"></span></div>
+
+        <div class="week-head"><span class="wt">This Week</span><span class="we">to-dos &amp; happenings</span></div>
+        <div id="weekLeft"></div>
+
+        <svg class="art-sprig" viewBox="0 0 50 82" fill="none" aria-hidden="true" filter="url(#wc)">
+          <path d="M25 80 C 22 62, 24 40, 30 8" stroke="#6A8E7F" stroke-width="2" fill="none" stroke-linecap="round"/>
+          <path d="M25 60 C 18 56, 14 48, 16 42 C 24 44, 27 52, 25 60 Z" fill="#6A8E7F" opacity=".55"/>
+          <path d="M27 48 C 34 44, 40 46, 42 40 C 34 36, 28 40, 27 48 Z" fill="#557567" opacity=".55"/>
+          <path d="M27 34 C 20 31, 17 24, 19 18 C 26 21, 29 28, 27 34 Z" fill="#6A8E7F" opacity=".5"/>
+          <path d="M29 22 C 36 19, 41 21, 43 15 C 36 12, 30 15, 29 22 Z" fill="#557567" opacity=".5"/>
+        </svg>
+      </div>
+
+      <!-- ================= RIGHT PAGE: rest of the week ================= -->
+      <div class="sheet right">
+        <div id="weekRight"></div>
+
+        <footer>
+          <svg class="art-cat" viewBox="0 0 118 56" fill="none" aria-hidden="true" filter="url(#wc)">
+            <path d="M16 44 C 8 34, 20 24, 40 23 C 68 22, 98 26, 106 38 C 110 46, 96 48, 62 48 C 38 48, 24 50, 16 44 Z" fill="#C9BFB4" stroke="#524A42" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M24 26 C 22 20, 27 18, 31 22 C 30 25, 27 27, 24 26 Z" fill="#C9BFB4" stroke="#524A42" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M34 23 C 34 17, 40 16, 43 21 C 41 24, 37 25, 34 23 Z" fill="#C9BFB4" stroke="#524A42" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M104 40 C 112 36, 116 42, 112 47 C 108 49, 104 46, 104 40 Z" fill="#C9BFB4" stroke="#524A42" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M40 34 C 44 32, 48 32, 52 34" stroke="#524A42" stroke-width="2" fill="none" stroke-linecap="round"/>
+            <path d="M40 40 q 4 4 8 0" stroke="#EDC7CF" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+          </svg>
+          <div class="footer-note">that's all for now, meow</div>
+          <div class="legend-inline">
+            <span><span class="k task"><svg viewBox="0 0 24 24"><path d="M5 4.5 C 8 4, 16 4, 19.3 4.7 C 20 8, 20 16, 19.2 19.2 C 15 20, 8 20, 4.7 19.3 C 4 15, 4 8, 5 4.5Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg></span>task</span>
+            <span><span class="k event"><svg viewBox="0 0 24 24"><path d="M12 4.6 C 17.5 4, 20 8.6, 19.6 12.6 C 19.2 17, 15.4 20, 11.4 19.6 C 7 19.2, 4.2 15.4, 4.6 11 C 5 7, 8 5, 12 4.6 Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg></span>event</span>
+            <span><span class="k note"><svg viewBox="0 0 24 24"><path d="M5 12.5 C 9 11.2, 15 13, 19 11.6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></span>note</span>
+            <span><span class="k prio">&#10022;</span>priority</span>
+          </div>
+          <div class="asof bitcount" id="asof"></div>
+        </footer>
+      </div>
+
+    </div>
+  </div>
+
+<script>
+const MOODS = [
+  {key:"amazing", label:"amazing", color:"#EDC7CF"},
+  {key:"good",    label:"good",    color:"#6A8E7F"},
+  {key:"okay",    label:"okay",    color:"#C6AE82"},
+  {key:"low",     label:"low",     color:"#D0CFEC"},
+  {key:"rough",   label:"rough",   color:"#989572"},
+];
+const MOOD_BY_KEY = Object.fromEntries(MOODS.map(m=>[m.key,m]));
+const YEAR = 2026, MONTH = 7; // July
+const DOW = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+// weekly buckets: [full label, JS getDay()]
+const WEEKDAYS = [["Monday",1],["Tuesday",2],["Wednesday",3],["Thursday",4],["Friday",5],["Saturday",6],["Sunday",0]];
+const WEEK_TINTS = ["#6A8E7F","#C6AE82","#9A97C9","#EDC7CF","#989572","#6A8E7F","#C6AE82"];
+const LEFT_DAY_COUNT = 2; // Monday & Tuesday live on the first page; the rest flow onto the second
+
+// Hand-drawn markers (wobbly bezier paths)
+function checkboxSVG(done){
+  const box='<path d="M5 4.5 C 8 4, 16 4, 19.3 4.7 C 20 8, 20 16, 19.2 19.2 C 15 20, 8 20, 4.7 19.3 C 4 15, 4 8, 5 4.5Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+  const tick=done?'<path d="M7 12.5 L 11 16.5 L 18 6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>':'';
+  return '<svg viewBox="0 0 24 24">'+box+tick+'</svg>';
+}
+const EVENT_GLYPH='<span class="glyph-static" style="color:var(--sage-deep)"><svg viewBox="0 0 24 24"><path d="M12 4.6 C 17.5 4, 20 8.6, 19.6 12.6 C 19.2 17, 15.4 20, 11.4 19.6 C 7 19.2, 4.2 15.4, 4.6 11 C 5 7, 8 5, 12 4.6 Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
+const NOTE_GLYPH='<span class="glyph-static" style="color:var(--mauve-deep)"><svg viewBox="0 0 24 24"><path d="M5 12.5 C 9 11.2, 15 13, 19 11.6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></span>';
+
+// A little burst of hand-drawn hearts that float up when a task is completed.
+const HEART_SVG='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.5 C 6.5 16, 3.5 12.2, 3.5 8.6 C 3.5 6.2, 5.4 4.6, 7.5 4.6 C 9.2 4.6, 10.9 5.7, 12 7.5 C 13.1 5.7, 14.8 4.6, 16.5 4.6 C 18.6 4.6, 20.5 6.2, 20.5 8.6 C 20.5 12.2, 17.5 16, 12 20.5 Z"/></svg>';
+const HEART_COLORS=["#EDC7CF","#6A8E7F","#C6AE82","#D0CFEC","#989572"];
+function popHeart(host, count){
+  if(!host) return;
+  const n=count||4;
+  for(let k=0;k<n;k++){
+    const s=document.createElement("span"); s.className="spark";
+    s.style.setProperty("--dx", Math.round((Math.random()-0.5)*46)+"px");
+    s.style.setProperty("--rot", Math.round((Math.random()-0.5)*44)+"deg");
+    s.style.color=HEART_COLORS[Math.floor(Math.random()*HEART_COLORS.length)];
+    s.style.animationDelay=(k*55)+"ms";
+    s.innerHTML=HEART_SVG;
+    host.appendChild(s); setTimeout(()=>s.remove(), 1050 + k*55);
+  }
+}
+function replay(el, cls){ el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+
+function esc(s){ const d=document.createElement("div"); d.textContent=s==null?"":String(s); return d.innerHTML; }
+const RAW_DOCS={};
+function dowOf(is){ if(!is) return null; const [y,m,d]=is.split("-").map(Number); return new Date(y,m-1,d).getDay(); }
+function fmtShort(is){ if(!is) return ""; const [y,m,d]=is.split("-").map(Number); return new Date(y,m-1,d).toLocaleDateString(undefined,{month:"short", day:"numeric"}); }
+
+function rawDrawer(e){
+  const raw=e.raw||{}; const head=esc(raw.title||e.source_name||"Original"); let inner;
+  if(raw.kind==="email"){ RAW_DOCS[e.id]="<!doctype html><meta charset=utf-8><style>body{font:13px/1.55 -apple-system,system-ui,sans-serif;color:#524A42;margin:12px;white-space:pre-wrap;word-wrap:break-word}</style>"+esc(raw.text); inner='<iframe class="raw-frame" data-doc="'+esc(e.id)+'" sandbox=""></iframe>'; }
+  else { inner="<pre>"+esc(raw.text)+"</pre>"; }
+  return '<div class="raw-drawer" id="drawer-'+esc(e.id)+'"><div class="raw-card"><div class="raw-head">Original &middot; '+head+'</div>'+inner+'</div></div>';
+}
+function marker(e){
+  if(e.type==="task"&&!e.pending_source) return '<button class="checkbox" data-toggle="'+esc(e.id)+'" aria-label="Toggle done">'+checkboxSVG(e.done)+'</button>';
+  if(e.type==="task") return '<span class="glyph-static" style="color:var(--clay-deep)">'+checkboxSVG(false)+'</span>';
+  if(e.type==="event") return EVENT_GLYPH;
+  return NOTE_GLYPH;
+}
+function entryRow(e){
+  const cls=["entry",e.type,e.done?"done":"",e.pending_source?"pending":""].filter(Boolean).join(" ");
+  const star=e.priority?'<span class="prio-star">&#10022;</span>':'';
+  const meta=['<span class="src">'+esc(e.source_name||e.source)+'</span>','<button class="raw-toggle" data-raw="'+esc(e.id)+'">view original</button>'];
+  if(e.source_url){ const label=e.source==="calendar"?"open in Calendar":(e.source==="email"?"open in Gmail":"open source"); meta.push('<a href="'+esc(e.source_url)+'" target="_blank" rel="noopener">'+label+'</a>'); }
+  return '<div class="'+cls+'" data-id="'+esc(e.id)+'"><div class="marker">'+marker(e)+'</div><div class="body"><div class="entry-text">'+star+esc(e.text)+'</div><div class="meta">'+meta.join("")+'</div></div><div class="when">'+esc(fmtShort(e.when))+'</div>'+rawDrawer(e)+'</div>';
+}
+
+// Entries bucketed Monday..Sunday; the seven day-blocks are split across the two pages.
+function dayBlock(label, dow, i, byDow){
+  const items=(byDow[dow]||[]).slice().sort((a,b)=>(a.when||"").localeCompare(b.when||""));
+  const rows=items.length?items.map(entryRow).join(""):'<div class="day-empty">a free little day</div>';
+  const count=items.length?'<span class="day-count bitcount">'+items.length+'</span>':'';
+  return '<section class="day" style="--tint:'+WEEK_TINTS[i]+'; --i:'+i+'"><div class="day-head"><span class="day-name">'+label+'</span>'+count+'</div><div class="day-body">'+rows+'</div></section>';
+}
+function renderWeek(data){
+  const byDow={};
+  data.entries.forEach(e=>{ const w=dowOf(e.when); if(w==null) return; (byDow[w]=byDow[w]||[]).push(e); });
+  const build=(from,to)=>WEEKDAYS.slice(from,to).map(([label,dow],k)=>dayBlock(label,dow,from+k,byDow)).join("");
+  document.getElementById("weekLeft").innerHTML=build(0,LEFT_DAY_COUNT);
+  document.getElementById("weekRight").innerHTML=build(LEFT_DAY_COUNT,7);
+}
+
+function renderMood(data){
+  const moods=data.moods||{};
+  document.getElementById("moodDow").innerHTML = DOW.map(d=>'<span>'+d+'</span>').join("");
+  document.getElementById("moodLegend").innerHTML=MOODS.map(m=>'<span class="mood-key"><span class="sw" style="background:'+m.color+'"></span>'+m.label+'</span>').join("");
+  const start=(new Date(YEAR,MONTH-1,1).getDay()+6)%7; // Monday-first leading blanks
+  const days=new Date(YEAR,MONTH,0).getDate();
+  let cells="";
+  for(let i=0;i<start;i++) cells+='<div class="mood-cell empty-slot"></div>';
+  for(let d=1; d<=days; d++){
+    const key=YEAR+"-"+String(MONTH).padStart(2,"0")+"-"+String(d).padStart(2,"0");
+    const mk=moods[key]; const m=mk?MOOD_BY_KEY[mk]:null;
+    const bg=m?('background:'+m.color+'; border-color:'+m.color):"";
+    cells+='<div class="mood-cell" data-day="'+key+'" style="'+bg+'"><span class="d bitcount">'+d+'</span></div>';
+  }
+  document.getElementById("moodGrid").innerHTML=cells;
+}
+
+// The "July" wordmark: a dot-matrix of small circles, each a solid palette color.
+const PALETTE14 = ["#D0CFEC","#6A8E7F","#989572","#C6AE82","#EDC7CF"];
+const GLYPHS = {
+  J: [[2,0],[3,0],[4,0],[3,1],[3,2],[3,3],[3,4],[3,5],[0,4],[0,5],[1,6],[2,6]],
+  u: [[0,2],[0,3],[0,4],[0,5],[1,6],[2,6],[3,6],[4,2],[4,3],[4,4],[4,5],[4,6]],
+  l: [[1,0],[1,1],[1,2],[1,3],[1,4],[1,5],[1,6]],
+  y: [[0,2],[0,3],[0,4],[4,2],[4,3],[4,4],[1,5],[2,5],[3,5],[4,5],[4,6],[4,7],[1,8],[2,8],[3,8]],
+};
+const WORD = [["J",0],["u",6],["l",12],["y",15]];
+function renderJuly(el){
+  const CELL=10, R=4;
+  let circles="";
+  WORD.forEach(([ch,ox])=>{ GLYPHS[ch].forEach(([c,r])=>{
+    const cx=(ox+c)*CELL+CELL/2, cy=r*CELL+CELL/2;
+    const col=PALETTE14[Math.floor(Math.random()*PALETTE14.length)];
+    circles+='<circle cx="'+cx+'" cy="'+cy+'" r="'+R+'" fill="'+col+'"/>';
+  }); });
+  el.innerHTML='<svg class="july-svg" viewBox="-5 -5 215 105" role="img" aria-label="July">'+circles+'</svg>';
+}
+function paintVisibleJuly(){ document.querySelectorAll(".july-svg-wrap").forEach(renderJuly); }
+
+let STATE=null;
+function render(data){
+  STATE=data;
+  document.getElementById("asof").textContent=data.as_of||"";
+  renderWeek(data); renderMood(data); bind();
+  paintVisibleJuly();
+  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(paintVisibleJuly);
+}
+let _rz; window.addEventListener("resize", ()=>{ clearTimeout(_rz); _rz=setTimeout(paintVisibleJuly, 200); });
+
+function bind(){
+  document.querySelectorAll("[data-toggle]").forEach(btn=>{
+    btn.onclick=async ()=>{ const id=btn.getAttribute("data-toggle"); const row=document.querySelector('.entry[data-id="'+CSS.escape(id)+'"]'); const nd=!row.classList.contains("done"); row.classList.toggle("done",nd); btn.innerHTML=checkboxSVG(nd);
+      if(nd){ replay(btn,"checked"); replay(row,"justdone"); popHeart(btn.parentElement); setTimeout(()=>row.classList.remove("justdone"),420);
+        const day=row.closest(".day");
+        if(day){ const tasks=day.querySelectorAll(".entry.task"); const left=day.querySelectorAll(".entry.task:not(.done)");
+          if(tasks.length && left.length===0){ const dn=day.querySelector(".day-name"); if(dn) replay(dn,"celebrate"); popHeart(day.querySelector(".day-head"), 7); } } }
+      try{ await fetch("api/toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,done:nd})}); }catch(e){} };
+  });
+  document.querySelectorAll("[data-raw]").forEach(btn=>{
+    btn.onclick=()=>{ const id=btn.getAttribute("data-raw"); const dr=document.getElementById("drawer-"+id); const o=dr.classList.toggle("open"); btn.textContent=o?"hide original":"view original"; if(o){ const f=dr.querySelector(".raw-frame"); if(f&&!f.dataset.loaded){ f.srcdoc=RAW_DOCS[f.getAttribute("data-doc")]||""; f.dataset.loaded="1"; } } };
+  });
+  document.querySelectorAll(".july-svg-wrap").forEach(w=>{
+    w.onclick=()=>{ renderJuly(w); const svg=w.querySelector(".july-svg"); if(svg) replay(svg,"checked"); };
+  });
+  document.querySelectorAll(".mood-cell[data-day]").forEach(cell=>{
+    cell.onclick=async ()=>{
+      const day=cell.getAttribute("data-day");
+      const cur=(STATE.moods||{})[day]||"";
+      const idx=MOODS.findIndex(m=>m.key===cur);
+      const next=idx+1>=MOODS.length?"":MOODS[idx+1].key; // cycle, then clear
+      if(next){ const m=MOOD_BY_KEY[next]; cell.style.background=m.color; cell.style.borderColor=m.color; }
+      else { cell.style.background=""; cell.style.borderColor=""; }
+      replay(cell,"pop");
+      STATE.moods=STATE.moods||{}; if(next) STATE.moods[day]=next; else delete STATE.moods[day];
+      try{ await fetch("api/mood",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({day,mood:next})}); }catch(e){}
+    };
+  });
+}
+
+fetch("api/entries").then(r=>r.json()).then(render).catch(e=>{ document.getElementById("weekLeft").innerHTML='<div class="day-empty">could not load your journal &middot; '+esc(e.message)+'</div>'; });
+
+// Auto-refresh: reload the page whenever the served file changes, so edits appear on their own.
+let _ver=null;
+async function checkVersion(){
+  try{ const r=await fetch("api/version",{cache:"no-store"}); const j=await r.json();
+    if(_ver===null){ _ver=j.v; } else if(j.v!==_ver){ location.reload(); }
+  }catch(e){}
+}
+setInterval(checkVersion, 2500);
+</script>
+</body>
+</html>

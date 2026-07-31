@@ -1,0 +1,21 @@
+[project]
+name = "bullet-journal"
+version = "0.1.0"
+description = "Bullet journal aggregating email, calendar, and Slack into tasks, events, and notes"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "flask>=3.0",
+    "flask-sock>=0.7",
+    "werkzeug>=3.0",
+]
+
+[project.scripts]
+bullet-journal = "bullet_journal.runner:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bullet_journal"]
