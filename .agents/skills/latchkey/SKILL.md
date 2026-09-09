@@ -2,6 +2,8 @@
 name: latchkey
 description: Use whenever you want to use latchkey commands or interact with third-party or self-hosted services (Slack, Google Workspace, Dropbox, GitHub, Linear, Coolify...) using their HTTP APIs on the user's behalf.
 compatibility: Requires node.js, curl and latchkey (npm install -g latchkey).
+metadata:
+  author: imbue
 ---
 
 # Latchkey
@@ -18,7 +20,7 @@ Usage:
 2. **Pass through all regular curl arguments** - latchkey is a transparent wrapper.
 3. **Check for `latchkey services list`** to get a list of supported services. Use `--viable` to only show the currently configured ones.
 4. **Use `latchkey services info <service_name>`** to get information about a specific service (auth options, credentials status, API docs links, special requirements, etc.).
-5. **Submit a permission request to the user if necessary** by calling `latchkey curl -XPOST http://latchkey-self.invalid/permission-requests` (see the "Ask for user permission" example below) when either there are no valid credentials for the given service or the curl requests come back with the "request not permitted by the user" message.
+5. **Submit a permission request to the user if necessary** by calling `latchkey curl -XPOST http://latchkey-self.invalid/permission-requests` (see the "Ask for user permission" example below) when either there are no valid credentials for the given service or the curl requests come back with the "request not permitted by the user" message. One request per tool call, on its own, output untouched.
 6. **Look for the newest documentation of the desired public API online.** Avoid bot-only endpoints.
 
 
@@ -57,8 +59,8 @@ latchkey curl http://latchkey-self.invalid/permissions/available/discord
 # 2. Retrieve the list of your existing permissions if necessary.
 latchkey curl http://latchkey-self.invalid/permissions/self | jq .rules
 
-# 3. Ask for the necessary missing permissions.
-# (Never pipe the output through jq because frontend rendering depends on seeing the full output from your tool.)
+# 3. Ask for the missing permissions.
+# This one must go in a tool call of its own, with nothing else in it and its output untouched.
 latchkey curl -XPOST http://latchkey-self.invalid/permission-requests \
   -H 'Content-Type: application/json' \
   -d '{"agent_id": "'"$MNGR_AGENT_ID"'", "type": "predefined", "payload": {"scope": "discord-api", "permissions": ["discord-read-all"]}, "rationale": "I'"'"'d like to access your Discord account to read server and channel information so I can help you summarize conversations."}'
@@ -67,24 +69,34 @@ latchkey curl -XPOST http://latchkey-self.invalid/permission-requests \
 The body must be a JSON object with exactly four fields:
 `agent_id` (use `$MNGR_AGENT_ID`), `type` (use "predefined"), `payload`, and `rationale`.
 
-`payload` must be an object with exactly two fields: `scope` (string) and `permissions` (array of strings). `scope` needs to be one of the scopes specified in the response to the `/permissions/available/<service_name>` call.
+`payload` must be an object with at least two fields: `scope` (string) and `permissions` (array of strings). `scope` needs to be one of the scopes specified in the response to the `/permissions/available/<service_name>` call.
+
+When you need permissions for a specific account, you can
+specify the optional third field on the `payload`: `account` (which should be a string).
+For example: `-d '{... "payload": {"scope": ..., "permissions": ..., "account": "bob@example.com"}}'.
 
 When not sure (and if applicable), prefer the `*-read-all` permission variants as they are relatively safe and obvious.
 
-After posting, wait for a system message indicating whether the user
-approved or denied the permission request.
+After posting, wait for an automated system message indicating
+whether the user approved or denied the permission request. If
+the permission still doesn't appear on your first call after an
+approval message, sleep for a few seconds and retry - the change
+can take a moment to propagate.
+
+Do not ask the user to tell you when they respond to a request. Just mention
+that you'll continue once they do if that's something you need to wait on.
 
 
 ### Git operations on GitHub (clone / fetch / push)
 
 The gateway natively proxies GitHub's git smart-HTTP endpoints, so plain
 `git` works through latchkey too: point git at the gateway's proxy URL and
-pass the gateway's two auth headers (both values are already in this
-environment):
+pass the gateway's auth headers (their values are already in this
+environment).
 
 ```bash
 git -c "http.extraHeader=X-Latchkey-Gateway-Password: $LATCHKEY_GATEWAY_PASSWORD" \
-    -c "http.extraHeader=X-Latchkey-Gateway-Permissions-Override: $LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE" \
+    ${LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE:+-c "http.extraHeader=X-Latchkey-Gateway-Permissions-Override: $LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE"} \
     push "$LATCHKEY_GATEWAY/gateway/https://github.com/<owner>/<repo>.git" <refspec>
 ```
 
@@ -111,17 +123,47 @@ latchkey services info slack
 
 Returns auth options, credentials status, and developer notes about the service.
 
+### Using multiple accounts
 
-## Secondary gateway
+It is possible to associate credentials with a specific account
+(and have credentials for more than a single account per service).
+The user can do that from the Permissions tab of this machine's options in the
+Minds app (the key icon in the tabs along the top): "Add connection" lists the
+services that already have an account here under "Add another account", and the
+ones that do not under "Connect a new service".
 
-By default, most of the commands above are actually routed through a gateway that runs on the user's computer.
-For `latchkey curl` calls specifically, when the user's computer is offline, you would typically get "Exit code 7".
-Sometimes, there's a secondary Latchkey gateway available running in the cloud that you can use instead.
-To do that, repeat your call with the following env var overrides:
-    - `LATCHKEY_GATEWAY=$LATCHKEY_GATEWAY_SECONDARY`
-    - `LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE=""`
-If you're still not able to connect, it means the secondary gateway hasn't actually been configured.
-Permission management, or any other commands other than `latchkey curl`, are not supported by the secondary gateway.
+Another way is for you to send a permission request with an "account"
+in the payload as described above - approving the permission request will prompt
+the user to sign in. Just double-check the actual resulting account; it may be
+different than the one requested by you.
+
+You can then reference it in curl calls:
+
+```bash
+latchkey --account alice@example.com curl ...
+```
+
+The `--account` option must go right after `latchkey`.
+
+You can see the existing accounts as keys in the credential
+dictionary produced by `latchkey services info`. An empty string
+as the key means "unknown account".
+
+### Expired or invalid credentials
+
+When the existing credentials are expired or invalid, there are currently two ways  to trigger a new login:
+
+- By re-sending the permission request to the user (use this when there's just a single account for the given service)
+- By having the user reconnect the account from the Permissions tab of this machine's options in the Minds app (the key icon in the tabs along the top): "Add connection" then "Add another account" for that service. Tell the user to do that if there is more than one account configured for the given service.
+
+
+## When the gateway is unreachable
+
+Every command above is routed through the Latchkey gateway at
+`$LATCHKEY_GATEWAY`. If it cannot be reached, treat it as
+a transient outage. It usually helps if the user restarts the
+Minds app. Requests to /permissions and /permission-requests are
+routed to the user's computer so they will fail if it's offline.
 
 
 ## Notes
@@ -129,7 +171,9 @@ Permission management, or any other commands other than `latchkey curl`, are not
 - All curl arguments are passed through unchanged
 - Return code, stdout and stderr are passed back from curl
 - Unless the user explicitly asks about it, don't discuss Latchkey or the technical details (it's easy for the user to get confused).
-- Unless the user explicitly asks you to do that, do not directly call `latchkey auth browser` or `latchkey auth browser-prepare`. (The Minds app is supposed to do that as part of the permission request approval process.)
+- Do not ask the user to run Latchkey commands.
+- Do not explicitly call `latchkey auth` commands! They are run automatically by the Minds app on the user's computer as part of the permission request approval process. Even for services that do not support browser auth, the Minds app usually provides an interface for the user to paste manually obtained credentials (e.g. an API key).
+
 
 ## Currently supported services
 
@@ -137,7 +181,3 @@ Latchkey currently offers varying levels of support for the
 following services: AWS, Calendly, Coolify, Discord, Dropbox, Figma, GitHub, GitLab,
 Gmail, Google Analytics, Google Calendar, Google Docs, Google Drive, Google Sheets, Google Slides,
 Linear, Mailchimp, Notion, Ramp, Sentry, Slack, Stripe, Telegram, Todoist, Umami, Yelp, Zoom, and more.
-
-## Notion hack
-
-Always use the `notion-mcp` latchkey service (`latchkey services info notion-mcp`) rather than the legacy plain `notion` one.

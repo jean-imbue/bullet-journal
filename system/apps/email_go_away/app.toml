@@ -1,0 +1,6 @@
+name = "email-go-away"
+display_name = "Email Go Away"
+icon = "icon.svg"
+instances = false
+priority = "user"
+program = "email-go-away"
