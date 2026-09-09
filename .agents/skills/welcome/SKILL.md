@@ -26,7 +26,7 @@ waiting to be asked:
    connectors/permissions it runs on). Then ask whether they want to hook it
    up to their own accounts now (e.g. "Want me to connect this to your own
    Slack?"). End your first response on THAT question. This is the
-   `use-inspiration` skill's template path; the manifest's "How to adapt
+   `use-template` skill's template path; the manifest's "How to adapt
    it" section is the full script: if they say yes, ACTIVATE FIRST -- initiate
    each `requires_permission` via a latchkey permission request, get the
    app showing THEIR OWN DATA (that is the definition of working; a running

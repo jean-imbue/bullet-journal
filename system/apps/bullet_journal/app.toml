@@ -1,0 +1,6 @@
+name = "bullet-journal"
+display_name = "Bullet Journal"
+icon = "icon.svg"
+instances = false
+priority = "user"
+program = "bullet-journal"

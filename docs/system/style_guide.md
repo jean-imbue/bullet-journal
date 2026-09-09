@@ -1,0 +1,1 @@
+../../system/vendor/mngr/style_guide.md

@@ -72,11 +72,11 @@ def _make_layout(tmp_path: Path) -> tuple[Path, Path, Path]:
     The task file has plain frontmatter (no ``source_artifacts_dir``); tests
     that exercise the artifacts sync overwrite it via ``_write_task``.
     """
-    runtime = tmp_path / "runtime" / "launch-task" / "demo"
+    runtime = tmp_path / "data" / ".tasks" / "launch-task" / "demo"
     runtime.mkdir(parents=True)
     task = runtime / "task.md"
     task.write_text("---\nlead_agent: lead\n---\n\nbody\n")
-    artifacts = tmp_path / "runtime" / "fetch-process-show" / "demo"
+    artifacts = tmp_path / "data" / ".tasks" / "fetch-process-show" / "demo"
     artifacts.mkdir(parents=True)
     (artifacts / "sample.json").write_text("{}")
     return runtime, task, artifacts
@@ -105,6 +105,7 @@ def test_happy_path_no_artifacts(tmp_path: Path) -> None:
     assert rc == 0
     argvs = [c.argv for c in runner.calls]
     assert argvs == [
+        ["git", "status", "--porcelain"],
         [
             "mngr",
             "create",
@@ -164,7 +165,7 @@ def test_emitted_mngr_argv_accepted_by_live_cli(tmp_path: Path) -> None:
     live mngr CLI surface.
 
     Rather than re-asserting a hand-written expected argv (which mirrors the
-    production assumption and so can never catch a divergence when vendor/mngr
+    production assumption and so can never catch a divergence when system/vendor/mngr
     changes its CLI), we take exactly what ``launch`` hands the runner and
     confront it with ``imbue.mngr.main.cli``. It exercises the broadest argv set
     (create + two rsyncs + message) by declaring a ``source_artifacts_dir``.
@@ -200,7 +201,7 @@ def test_relative_runtime_dir_is_prefixed_for_local_source(
     """A repo-relative runtime dir is ``./``-prefixed as the local rsync source.
 
     This is the real launch contract (the skill passes repo-relative paths from
-    the repo root). ``mngr rsync`` reads a bare ``runtime/foo/`` as an agent name
+    the repo root). ``mngr rsync`` reads a bare ``data/foo/`` as an agent name
     and fails, so the source must be ``./``-prefixed -- while the agent
     destination stays repo-relative so mngr resolves it against the worker's
     workdir rather than the lead's. The absolute-path tests above don't exercise
@@ -326,10 +327,66 @@ def test_launch_proceeds_when_report_path_is_clear(tmp_path: Path) -> None:
 
     assert rc == 0
     assert [c.argv[:2] for c in runner.calls] == [
+        ["git", "status"],
         ["mngr", "create"],
         ["mngr", "rsync"],
         ["mngr", "message"],
     ]
+
+
+def test_launch_refuses_dirty_worktree(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A dirty working tree aborts before any mngr call, with a commit-first
+    message that names stashing as the wrong move.
+
+    The worker branches from committed HEAD, so uncommitted changes never reach
+    it; ``mngr create`` also refuses a dirty tree. Catching it here turns an
+    opaque ``mngr create`` failure into an actionable one.
+    """
+    runtime, task, _ = _make_layout(tmp_path)
+    runner = _RecordingRunner()
+    runner.respond(("git", "status"), _StubResult(stdout=" M some_file.py\n"))
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 2
+    # The clean check ran, and nothing was handed to mngr.
+    assert ["git", "status", "--porcelain"] in [c.argv for c in runner.calls]
+    assert not any(c.argv[:1] == ["mngr"] for c in runner.calls)
+    err = capsys.readouterr().err
+    assert "uncommitted changes" in err
+    assert "Commit" in err
+    assert "stash" in err
+
+
+def test_launch_proceeds_when_not_a_git_repo(tmp_path: Path) -> None:
+    """A non-zero ``git status`` (not a git repo / git unavailable) is treated as
+    'nothing to gate on' and launch proceeds -- mngr surfaces its own error later
+    if it needs a repo."""
+    runtime, task, _ = _make_layout(tmp_path)
+    runner = _RecordingRunner()
+    runner.respond(
+        ("git", "status"),
+        _StubResult(returncode=128, stderr="fatal: not a git repository"),
+    )
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 0
+    assert any(c.argv[:2] == ["mngr", "create"] for c in runner.calls)
 
 
 def test_invalid_frontmatter_yaml_raises(tmp_path: Path) -> None:
@@ -381,6 +438,149 @@ def test_malformed_frontmatter_does_not_abort_launch(tmp_path: Path) -> None:
     ]
 
 
+def test_lead_agent_stamped_from_env_over_literal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A literal, unexpanded ``$MNGR_AGENT_NAME`` is replaced with the launching
+    agent's real name so the worker has a valid address to send its report to."""
+    runtime, task, _ = _make_layout(tmp_path)
+    task.write_text("---\nlead_agent: $MNGR_AGENT_NAME\n---\n\nbody\n")
+    monkeypatch.setenv("MNGR_AGENT_NAME", "real-lead")
+    runner = _RecordingRunner()
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 0
+    body = task.read_text()
+    assert "lead_agent: real-lead" in body
+    assert "$MNGR_AGENT_NAME" not in body
+    assert [
+        "mngr",
+        "create",
+        "demo-worker",
+        "-t",
+        "worker",
+        "--label",
+        "agent_created=true",
+    ] in [c.argv for c in runner.calls]
+
+
+def test_lead_agent_env_overrides_resolved_file_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The launcher's own identity is authoritative: even a plain, resolved
+    file value is overwritten with MNGR_AGENT_NAME (the agent that polls for the
+    report). The file value is never trusted when the env names the launcher."""
+    runtime, task, _ = _make_layout(tmp_path)  # lead_agent: lead
+    monkeypatch.setenv("MNGR_AGENT_NAME", "real-lead")
+    runner = _RecordingRunner()
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 0
+    assert "lead_agent: real-lead" in task.read_text()
+
+
+def test_lead_agent_injected_when_field_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A task file that omits lead_agent entirely still gets it filled in from
+    the environment -- authors no longer need to set it."""
+    runtime, task, _ = _make_layout(tmp_path)
+    task.write_text("---\nfinish_report_path: r/report.md\n---\n\nbody\n")
+    monkeypatch.setenv("MNGR_AGENT_NAME", "real-lead")
+    runner = _RecordingRunner()
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 0
+    body = task.read_text()
+    assert "lead_agent: real-lead" in body
+    assert "finish_report_path: r/report.md" in body  # sibling field preserved
+
+
+def test_unresolved_lead_agent_without_env_is_fatal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """If the launcher cannot name itself (no MNGR_AGENT_NAME) and the file value
+    is unresolved, fail before provisioning rather than launch an unaddressable
+    worker."""
+    runtime, task, _ = _make_layout(tmp_path)
+    task.write_text("---\nlead_agent: $MNGR_AGENT_NAME\n---\n\nbody\n")
+    monkeypatch.delenv("MNGR_AGENT_NAME", raising=False)
+    runner = _RecordingRunner()
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 2
+    # Only the preflight cleanliness probe ran -- no worker was provisioned.
+    assert [c.argv for c in runner.calls] == [["git", "status", "--porcelain"]]
+    assert "lead_agent is unresolved" in capsys.readouterr().err
+
+
+def test_resolved_lead_agent_used_as_fallback_without_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Outside an mngr agent (no MNGR_AGENT_NAME), a plain author-set value is
+    accepted as a fallback so manual/test invocations still work."""
+    runtime, task, _ = _make_layout(tmp_path)  # lead_agent: lead
+    monkeypatch.delenv("MNGR_AGENT_NAME", raising=False)
+    runner = _RecordingRunner()
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 0
+    assert "lead_agent: lead" in task.read_text()
+
+
+def test_set_frontmatter_field_replaces_inserts_and_ignores_bodyless() -> None:
+    replaced = create_worker_mod._set_frontmatter_field(
+        "---\nlead_agent: old\nx: 1\n---\nbody\n", "lead_agent", "new"
+    )
+    assert "lead_agent: new" in replaced
+    assert "lead_agent: old" not in replaced
+    assert "x: 1" in replaced  # sibling fields preserved
+    inserted = create_worker_mod._set_frontmatter_field(
+        "---\nx: 1\n---\nbody\n", "lead_agent", "new"
+    )
+    assert "lead_agent: new" in inserted
+    assert "x: 1" in inserted
+    assert (
+        create_worker_mod._set_frontmatter_field("just body", "lead_agent", "new")
+        == "just body"
+    )
+
+
 def test_runtime_dir_must_exist(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -422,14 +622,16 @@ def test_mngr_failure_is_fatal(tmp_path: Path) -> None:
         ("mngr", "create"),
         subprocess.CalledProcessError(returncode=1, cmd=["mngr"]),
     )
-    with pytest.raises(subprocess.CalledProcessError):
-        create_worker_mod.launch(
-            name="demo-worker",
-            template="worker",
-            runtime_dir=runtime,
-            task_file=task,
-            runner=runner,
-        )
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+    assert rc == 2
+    # Nothing past the create runs: no sync, no task message.
+    assert [c.argv[:2] for c in runner.calls] == [["git", "status"], ["mngr", "create"]]
 
 
 def _launch_argv(runtime: Path, task: Path) -> list[str]:
@@ -490,6 +692,7 @@ def test_common_transcript_flushed_before_message_send(tmp_path: Path) -> None:
     argvs = [c.argv for c in runner.calls]
     expected_script = str(state_dir / "commands" / "common_transcript.sh")
     assert argvs == [
+        ["git", "status", "--porcelain"],
         [
             "mngr",
             "create",
@@ -650,7 +853,9 @@ def _write_await_task(task_file: Path, report_path: Path) -> None:
 
 def test_await_returns_report_immediately_when_present(tmp_path: Path) -> None:
     """A report already on disk is printed at once, before any sleep."""
-    report = tmp_path / "runtime" / "launch-task" / "demo" / "reports" / "report.md"
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
     report.parent.mkdir(parents=True)
     report.write_text("---\ntype: status\nname: done\n---\n\nall good\n")
     out = io.StringIO()
@@ -674,7 +879,9 @@ def test_await_returns_report_immediately_when_present(tmp_path: Path) -> None:
 
 def test_await_polls_until_report_appears(tmp_path: Path) -> None:
     """await loops, sleeping, until the report shows up, then prints it."""
-    report = tmp_path / "runtime" / "launch-task" / "demo" / "reports" / "report.md"
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
     report.parent.mkdir(parents=True)
     out = io.StringIO()
 
@@ -703,7 +910,9 @@ def test_await_times_out_when_report_never_appears(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """When the deadline passes with no report, await returns the timeout code."""
-    report = tmp_path / "runtime" / "launch-task" / "demo" / "reports" / "report.md"
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
     report.parent.mkdir(parents=True)
     out = io.StringIO()
 
@@ -726,7 +935,9 @@ def test_await_returns_shed_code_when_worker_shed(
 ) -> None:
     """A worker shed for memory pressure ends the poll early with the shed code
     and an actionable revive message -- not the silent full-length timeout."""
-    report = tmp_path / "runtime" / "launch-task" / "demo" / "reports" / "report.md"
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
     report.parent.mkdir(parents=True)
     out = io.StringIO()
 
@@ -747,10 +958,84 @@ def test_await_returns_shed_code_when_worker_shed(
     assert "demo" in err and "--restart" in err
 
 
+def test_await_returns_idle_code_when_worker_idle_without_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A worker observed idle for the consecutive-poll threshold with no report
+    ends the poll early with the idle code and a message pointing at the
+    worker's own worktree -- not the silent full-length timeout."""
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
+    report.parent.mkdir(parents=True)
+    out = io.StringIO()
+    idle_polls: list[str] = []
+
+    def _always_idle(name: str) -> bool:
+        idle_polls.append(name)
+        return True
+
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        sleeper=_no_sleep,
+        clock=lambda: 0.0,
+        out=out,
+        worker_name="demo",
+        pending_shed_check=lambda _name: False,
+        idle_check=_always_idle,
+    )
+
+    assert rc == create_worker_mod._AWAIT_IDLE_RC
+    assert len(idle_polls) == create_worker_mod._IDLE_POLLS_BEFORE_GIVING_UP
+    assert out.getvalue() == ""
+    err = capsys.readouterr().err
+    assert "ended its turn" in err and "worktree" in err
+
+
+def test_await_transient_idle_does_not_end_the_poll(tmp_path: Path) -> None:
+    """Idle observations must be consecutive: a worker seen active again resets
+    the counter, and a report that then appears wins normally."""
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
+    report.parent.mkdir(parents=True)
+    out = io.StringIO()
+
+    # Idle twice, then active (counter resets), then idle again while the
+    # report lands via the sleeper -- await must return the report, not the
+    # idle code.
+    idle_answers = iter([True, True, False, True, True, True])
+    sleeps: list[float] = []
+
+    def _sleeper_that_creates_report(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 4:
+            report.write_text("---\ntype: status\nname: done\n---\n\nmade it\n")
+
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        sleeper=_sleeper_that_creates_report,
+        clock=lambda: 0.0,
+        out=out,
+        worker_name="demo",
+        pending_shed_check=lambda _name: False,
+        idle_check=lambda _name: next(idle_answers),
+    )
+
+    assert rc == 0
+    assert "made it" in out.getvalue()
+
+
 def test_await_report_wins_over_pending_shed(tmp_path: Path) -> None:
     """The report file is checked before the shed ledger, so a worker that
     reported and was then shed still yields its report (rc 0)."""
-    report = tmp_path / "runtime" / "launch-task" / "demo" / "reports" / "report.md"
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
     report.parent.mkdir(parents=True)
     report.write_text("---\ntype: status\nname: done\n---\n\nfinished first\n")
     out = io.StringIO()
@@ -773,11 +1058,13 @@ def test_await_report_wins_over_pending_shed(tmp_path: Path) -> None:
 def test_read_finish_report_path_returns_field(tmp_path: Path) -> None:
     """_read_finish_report_path pulls the path out of the task frontmatter."""
     task = tmp_path / "task.md"
-    _write_await_task(task, Path("runtime/harden/crystallize-demo/reports/report.md"))
+    _write_await_task(
+        task, Path("data/.tasks/harden/crystallize-demo/reports/report.md")
+    )
 
     result = create_worker_mod._read_finish_report_path(task)
 
-    assert result == Path("runtime/harden/crystallize-demo/reports/report.md")
+    assert result == Path("data/.tasks/harden/crystallize-demo/reports/report.md")
 
 
 def test_read_finish_report_path_missing_raises(tmp_path: Path) -> None:
@@ -801,7 +1088,9 @@ def test_main_await_prints_report(
     The report exists up front, so main()'s real ``time.sleep`` is never
     reached and the loop returns immediately.
     """
-    report = tmp_path / "runtime" / "launch-task" / "demo" / "reports" / "report.md"
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
     report.parent.mkdir(parents=True)
     report.write_text("hello from worker\n")
     task = tmp_path / "task.md"
@@ -1097,6 +1386,8 @@ def test_launch_sync_timeout_keeps_worker_alive(tmp_path: Path) -> None:
 
     assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
     assert _destroy_argvs(runner) == []
+    # The idle poll goes through the injected runner, not a real `mngr list`.
+    assert any(c.argv[:2] == ["mngr", "list"] for c in runner.calls)
     payload = json.loads(result_json.read_text())
     assert payload["timed_out"] is True
     assert payload["branch"] == "mngr/demo-worker"
@@ -1211,3 +1502,33 @@ def test_main_destroy_invokes_mngr(tmp_path: Path) -> None:
     rc = create_worker_mod.main(["destroy", "--name", "demo-worker"], runner=runner)
     assert rc == 0
     assert _destroy_argvs(runner) == [["mngr", "destroy", "demo-worker", "--force"]]
+
+
+# --- launch: a refused mngr create ------------------------------------------
+
+
+def test_a_refused_mngr_create_is_reported_not_raised(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # mngr's own refusal (a duplicate name, a dirty tree) has to come back as
+    # an exit code and a message, not a traceback.
+    runtime, task, _ = _make_layout(tmp_path)
+    runner = _RecordingRunner()
+    runner.respond(
+        ("mngr", "create"),
+        subprocess.CalledProcessError(returncode=1, cmd=["mngr", "create"]),
+    )
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 2
+    argvs = [c.argv for c in runner.calls]
+    assert not any(argv[:2] == ["mngr", "rsync"] for argv in argvs)
+    assert not any(argv[:2] == ["mngr", "message"] for argv in argvs)
+    assert "`mngr create demo-worker` failed" in capsys.readouterr().err
